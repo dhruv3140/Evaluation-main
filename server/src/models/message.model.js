@@ -12,6 +12,15 @@ const attachmentSchema = new Schema(
 	{ _id: false }
 );
 
+// One reaction per person per message: the emoji they picked (changing it replaces it, picking the same one again removes it)
+const reactionSchema = new Schema(
+	{
+		user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+		emoji: { type: String, required: true },
+	},
+	{ _id: false }
+);
+
 const messageSchema = new Schema(
 	{
 		chat: { type: Schema.Types.ObjectId, ref: 'Chat', required: true },
@@ -22,6 +31,7 @@ const messageSchema = new Schema(
 		type: { type: String, enum: ['text'], default: 'text' },
 		// sent -> delivered (receiver's app has it) -> read (receiver opened the chat)
 		status: { type: String, enum: ['sent', 'delivered', 'read'], default: 'sent' },
+		reactions: { type: [reactionSchema], default: [] },
 	},
 	{ timestamps: true }
 );
