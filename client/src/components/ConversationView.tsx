@@ -10,6 +10,7 @@ import { Skeleton } from '~/components/ui/skeleton';
 import { ChatComposer, composerActionClass, composerIconClass } from '~/components/chat-composer';
 import LinkifiedText from '~/components/LinkifiedText';
 import RenderAttachment from '~/components/RenderAttachment';
+import { ReactionPills, ReactionTrigger } from '~/components/MessageReactions';
 import { useAuth } from '~/context/AuthContext';
 import { useSocket } from '~/context/SocketContext';
 import { useConversation } from '~/hooks/useConversation';
@@ -26,7 +27,7 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 	const navigate = useNavigate();
 	const { user } = useAuth();
 	const { onlineUsers } = useSocket();
-	const { messages, uploads, loading, error, partnerTyping, send, sendFiles, retry, notifyTyping } = useConversation(chat._id);
+	const { messages, uploads, loading, error, partnerTyping, send, sendFiles, retry, notifyTyping, react } = useConversation(chat._id);
 	const bottomRef = useRef<HTMLDivElement>(null);
 	const stickToBottom = useRef(true);
 	const messageInputRef = useRef<HTMLTextAreaElement>(null);
@@ -34,6 +35,9 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 	const fileRef = useRef<HTMLInputElement>(null);
 	const videoRef = useRef<HTMLInputElement>(null);
 	const [newMessage, setNewMessage] = useState('');
+	// which message's emoji picker is open (long press on a phone, the smiley button on a computer)
+	const [pickerFor, setPickerFor] = useState<string | null>(null);
+	const longPress = useRef<ReturnType<typeof setTimeout>>();
 	const partner = chat.partner;
 	const online = !!partner && (onlineUsers.has(partner._id) || !!partner.online);
 
@@ -281,50 +285,83 @@ export const ConversationView = ({ chat }: { chat: ChatSummary }) => {
 							const prevMsg = msgIndex > 0 ? list[msgIndex - 1] : null;
 							const continuesGroup = !!prevMsg && (prevMsg.sender === user?._id) === isUserMessage;
 							const showTail = !continuesGroup;
+							// A message still being sent has no id on the server yet, so it can't be reacted to
+							const canReact = msg.status !== 'sending' && msg.status !== 'failed';
+							const reactionTrigger = (
+								<ReactionTrigger
+									open={pickerFor === msg._id}
+									onOpenChange={(open) => setPickerFor(open ? msg._id : null)}
+									onPick={(emoji) => react(msg._id, emoji)}
+									disabled={!canReact}
+									side={isUserMessage ? 'left' : 'right'}
+								/>
+							);
 							return (
-								<div className={`flex ${isUserMessage ? 'justify-end' : 'justify-start'} ${continuesGroup ? '!mt-1' : ''}`} key={msg._id}>
-									<div
-										className={`relative max-w-[85%] rounded-xl border px-4 py-3 shadow-sm lg:max-w-2xl ${
-											isUserMessage ? 'border-[#FFE1FE] bg-[#FFE1FE] text-black' : 'border-gray-200 bg-white text-gray-900'
-										} ${showTail ? (isUserMessage ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`}
-									>
-										{/* Pointed tail at the top corner on the sender's side: 8 px stick out into the list's padding and 2 px lie over the bubble's border */}
-										{showTail &&
-											(isUserMessage ? (
-												<svg aria-hidden width='10' height='12' viewBox='0 0 10 12' className='pointer-events-none absolute' style={{ top: -1, right: -9 }}>
-													<path d='M0 0 H10 L2 12 H0 Z' fill='#FFE1FE' />
-												</svg>
-											) : (
-												<svg aria-hidden width='10' height='12' viewBox='0 0 10 12' className='pointer-events-none absolute' style={{ top: -1, left: -9 }}>
-													<path d='M10 0 H0 L8 12 H10 Z' fill='#FFFFFF' />
-													{/* the bubble's grey border, continued around the tail */}
-													<path d='M10 0.5 H0.9 L8.5 12' fill='none' stroke='#E5E7EB' strokeWidth='1' />
-												</svg>
+								<div className={`flex flex-col ${isUserMessage ? 'items-end' : 'items-start'} ${continuesGroup ? '!mt-1' : ''}`} key={msg._id}>
+									<div className={`group flex w-full items-end gap-1.5 ${isUserMessage ? 'justify-end' : 'justify-start'}`}>
+										{isUserMessage && reactionTrigger}
+										<div
+											className={`relative min-w-0 max-w-[85%] rounded-xl border px-4 py-3 shadow-sm lg:max-w-2xl ${
+												isUserMessage ? 'border-[#FFE1FE] bg-[#FFE1FE] text-black' : 'border-gray-200 bg-white text-gray-900'
+											} ${showTail ? (isUserMessage ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`}
+											onContextMenu={(e) => {
+												if (!canReact) return;
+												e.preventDefault();
+												setPickerFor(msg._id);
+											}}
+											onTouchStart={() => {
+												if (!canReact) return;
+												clearTimeout(longPress.current);
+												longPress.current = setTimeout(() => setPickerFor(msg._id), 450);
+											}}
+											onTouchEnd={() => clearTimeout(longPress.current)}
+											onTouchMove={() => clearTimeout(longPress.current)}
+										>
+											{/* Pointed tail at the top corner on the sender's side: 8 px stick out into the list's padding and 2 px lie over the bubble's border */}
+											{showTail &&
+												(isUserMessage ? (
+													<svg aria-hidden width='10' height='12' viewBox='0 0 10 12' className='pointer-events-none absolute' style={{ top: -1, right: -9 }}>
+														<path d='M0 0 H10 L2 12 H0 Z' fill='#FFE1FE' />
+													</svg>
+												) : (
+													<svg aria-hidden width='10' height='12' viewBox='0 0 10 12' className='pointer-events-none absolute' style={{ top: -1, left: -9 }}>
+														<path d='M10 0 H0 L8 12 H10 Z' fill='#FFFFFF' />
+														{/* the bubble's grey border, continued around the tail */}
+														<path d='M10 0.5 H0.9 L8.5 12' fill='none' stroke='#E5E7EB' strokeWidth='1' />
+													</svg>
+												))}
+											{msg.attachments?.map((attachment, index) => (
+												<div className='mb-2 max-w-[100%]' key={index}>
+													<RenderAttachment file={fileFormat(attachment.url, attachment.kind)} url={fileUrl(attachment.url)} name={attachment.name} />
+												</div>
 											))}
-										{msg.attachments?.map((attachment, index) => (
-											<div className='mb-2 max-w-[100%]' key={index}>
-												<RenderAttachment file={fileFormat(attachment.url, attachment.kind)} url={fileUrl(attachment.url)} name={attachment.name} />
-											</div>
-										))}
-										{/* A very long word (or link) breaks inside the bubble instead of running out of it */}
-										{msg.content && <LinkifiedText className='whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base' text={msg.content.trim()} />}
-										<p className={`mt-1 flex items-center justify-end gap-1 text-right text-[10px] ${isUserMessage ? 'text-black/60' : 'text-gray-400'}`}>
-											<span>{formatClock(msg.createdAt)}</span>
-											{isUserMessage && (
-												<span>
-													{msg.status === 'sending' && <Clock className='inline h-3 w-3 text-gray-500' />}
-													{msg.status === 'failed' && (
-														<button type='button' onClick={() => retry(msg._id)} className='font-medium text-red-600 underline'>
-															Not sent, tap to retry
-														</button>
-													)}
-													{(!msg.status || msg.status === 'sent') && <Check className='inline h-3 w-3 text-gray-500' />}
-													{msg.status === 'delivered' && <CheckCheck className='inline h-3.5 w-3.5 text-gray-500' />}
-													{msg.status === 'read' && <CheckCheck className='inline h-3.5 w-3.5 text-sky-500' />}
-												</span>
-											)}
-										</p>
+											{/* A very long word (or link) breaks inside the bubble instead of running out of it */}
+											{msg.content && <LinkifiedText className='whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base' text={msg.content.trim()} />}
+											<p className={`mt-1 flex items-center justify-end gap-1 text-right text-[10px] ${isUserMessage ? 'text-black/60' : 'text-gray-400'}`}>
+												<span>{formatClock(msg.createdAt)}</span>
+												{isUserMessage && (
+													<span>
+														{msg.status === 'sending' && <Clock className='inline h-3 w-3 text-gray-500' />}
+														{msg.status === 'failed' && (
+															<button type='button' onClick={() => retry(msg._id)} className='font-medium text-red-600 underline'>
+																Not sent, tap to retry
+															</button>
+														)}
+														{(!msg.status || msg.status === 'sent') && <Check className='inline h-3 w-3 text-gray-500' />}
+														{msg.status === 'delivered' && <CheckCheck className='inline h-3.5 w-3.5 text-gray-500' />}
+														{msg.status === 'read' && <CheckCheck className='inline h-3.5 w-3.5 text-sky-500' />}
+													</span>
+												)}
+											</p>
+										</div>
+										{!isUserMessage && reactionTrigger}
 									</div>
+									<ReactionPills
+										reactions={msg.reactions}
+										meId={user?._id}
+										nameOf={(id) => (id === user?._id ? 'You' : partner?.name || 'Someone')}
+										onToggle={(emoji) => react(msg._id, emoji)}
+									/>
 								</div>
 							);
 						})}

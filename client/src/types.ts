@@ -17,6 +17,12 @@ export interface Attachment {
 	size?: number;
 }
 
+export interface Reaction {
+	/** the person who reacted */
+	user: string;
+	emoji: string;
+}
+
 export interface Message {
 	_id: string;
 	chat: string;
@@ -27,6 +33,7 @@ export interface Message {
 	type?: 'text';
 	status: MessageStatus;
 	createdAt: string;
+	reactions?: Reaction[];
 }
 
 export interface Partner extends User {
