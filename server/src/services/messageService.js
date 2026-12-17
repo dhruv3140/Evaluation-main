@@ -57,4 +57,26 @@ const advanceStatus = async ({ chatId, receiverId, messageIds, status }) => {
 	return rows.map((r) => String(r._id));
 };
 
-module.exports = { createMessage, advanceStatus, isOnline };
+/**
+ * One reaction per person per message. The same emoji again removes it, a different emoji replaces it.
+ * Returns the message DTO, or null when that message is not in this chat.
+ */
+const setReaction = async ({ chat, messageId, userId, emoji }) => {
+	const message = await Message.findOne({ _id: messageId, chat: chat._id });
+	if (!message) return null;
+
+	const mine = message.reactions.find((r) => String(r.user) === String(userId));
+	if (mine && mine.emoji === emoji) message.reactions = message.reactions.filter((r) => String(r.user) !== String(userId));
+	else if (mine) mine.emoji = emoji;
+	else message.reactions.push({ user: userId, emoji });
+	await message.save();
+
+	const dto = toMessageDto(message);
+	// Both people see it: the other person's open chat updates without a reload, and so do my other tabs
+	for (const participant of chat.participants) {
+		emitToUser(String(participant), 'messageReaction', { chatId: String(chat._id), messageId: dto._id, reactions: dto.reactions });
+	}
+	return dto;
+};
+
+module.exports = { createMessage, advanceStatus, setReaction, isOnline };
