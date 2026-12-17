@@ -22,7 +22,7 @@
 | --- | --- |
 | User | name, email, passwordHash, avatarUrl, about, lastSeenAt |
 | Chat | participants[2], pairKey (unique "idA:idB", so a pair has one chat), lastActivityAt |
-| Message | chat, sender, content (max 4000), attachments[], type (`text`), status (`sent` / `delivered` / `read`) |
+| Message | chat, sender, content (max 4000), attachments[], type (`text`), status (`sent` / `delivered` / `read`), reactions[] (`{ user, emoji }`, one per person) |
 
 ## Sending a message
 
@@ -55,6 +55,7 @@ Client → server
 | `newMessage` | `{ chatId, message, _id }` + ack `{ ok, error? }` | text only; attachments go through REST |
 | `message_delivered` | `{ chatId, messageIds }` | |
 | `messages_read` | `{ chatId, messageIds }` | |
+| `reactToMessage` | `{ chatId, messageId, emoji }` + ack `{ ok, error? }` | one reaction per person: the same emoji again removes it, another replaces it; only the six emoji in `server/src/utils/reactions.js` |
 | `typing` / `stopTyping` | `{ chatId }` | |
 
 Server → client
@@ -64,6 +65,7 @@ Server → client
 | `messageSent` | message DTO | the sender's apps |
 | `newMessageReceived` | message DTO | the receiver's apps |
 | `messages_status` | `{ chatId, messageIds, status }` | the sender's apps |
+| `messageReaction` | `{ chatId, messageId, reactions }` | both people, so the pills change live and after a reload they come with the message |
 | `typing` / `stopTyping` | `{ chatId, senderId }` | the other person |
 | `isOnline` | `{ userId, online }` | people who share a chat with that user |
 | `onlineUsers` | `[userId]` | the socket that just connected |
